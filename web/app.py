@@ -24,7 +24,11 @@ DB_HOST = os.environ.get("DB_HOST", "db")
 DB_NAME = os.environ.get("DB_NAME", "canteencard")
 DB_USER = os.environ.get("DB_USER", "canteencard")
 DB_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "")
-JWT_SECRET = os.environ.get("JWT_SECRET", "supersecret")
+JWT_SECRET = os.environ.get("JWT_SECRET", "")
+if len(JWT_SECRET) < 32:
+    raise SystemExit("JWT_SECRET is missing or shorter than 32 characters. "
+                     "Copy .env.example to .env and set a long random value.")
+JWT_LIFETIME = 3600  # seconds: an API token is valid for 1 hour
 SECRET_KEY = os.environ.get("SECRET_KEY", "dev-session-key")
 
 LOG_FILE = os.environ.get("CANTEENCARD_LOG", "/var/log/canteencard/app.log")
@@ -84,6 +88,8 @@ def _sign(signing_input: str) -> str:
 
 
 def make_jwt(payload: dict) -> str:
+    now = int(time.time())
+    payload = {**payload, "iat": now, "exp": now + JWT_LIFETIME}
     header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
     body = _b64url(json.dumps(payload).encode())
     return f"{header}.{body}.{_sign(header + '.' + body)}"
@@ -100,6 +106,9 @@ def verify_jwt(token: str):
     if header.get("alg") != "HS256":
         return None
     if not hmac.compare_digest(_sign(header_b64 + "." + body_b64), signature):
+        return None
+    exp = payload.get("exp")
+    if not isinstance(exp, int) or exp < time.time():  # no expiry, or expired
         return None
     return payload
 
